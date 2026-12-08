@@ -44,6 +44,7 @@ try {
   ok('앱이 오류 없이 시작', errs.length === 0, errs.join(' | '));
 
   // 권역 → 국가 → 공항
+  await page.evaluate(() => document.querySelector('details[data-sec="dest"] > summary').click()); // 도착 공항 항목 열기 (한 번에 한 항목만 열린다)
   await page.click('#regions button:nth-child(2)', { force: true });
   await page.click('#stpCountry .combo-btn', { force: true });
   await page.click('#stpCountry .combo-item:nth-child(1)', { force: true });

@@ -108,7 +108,7 @@ function countryLabels(ctx, info, u, route, meta) {
  *  - 지점이 화면 중심 왼쪽이면 박스의 우측 중앙 끝, 오른쪽이면 좌측 중앙 끝으로 연결한다 (박스는 지점의 반대 방향 위쪽)
  *  - offX/offY(화면 폭·높이 대비 비율)로 박스를 옮겨도 선은 지점에서 박스 하단 모서리로 자연스럽게 이어진다
  */
-function callout(ctx, pt, u, { minY, maxY, gap = 8, color, tag, name, sub, big = 1, alpha = 1, scale = 1, offX = 0, offY = 0 }) {
+function callout(ctx, pt, u, { avoid = [], gap = 8, color, tag, name, sub, big = 1, alpha = 1, scale = 1, offX = 0, offY = 0 }) {
   if (!pt.visible || alpha <= 0.01) return;
   const k = 0.8 * big * scale;
   ctx.save();
@@ -129,8 +129,17 @@ function callout(ctx, pt, u, { minY, maxY, gap = 8, color, tag, name, sub, big =
   // 그쪽에 자리가 없으면 반대쪽에 둔다
   const fitsL = pt.x - gapX - w >= margin, fitsR = pt.x + gapX + w <= cw - margin;
   const boxLeft = pt.x < cw / 2 ? (fitsL || !fitsR) : !(fitsR || !fitsL);
-  const x = clamp((boxLeft ? pt.x - gapX - w : pt.x + gapX) + offX * cw, margin, cw - w - margin);
-  const y = clamp(pt.y - gap * u - h * 1.5 + offY * ch, minY ?? margin, (maxY ?? ch) - h - margin);
+  // 기본 위치(자동): 지점 위쪽 옆. 같은 높이대의 다른 박스(항공 정보·비행거리 카드)와 가로로 겹치면 그 박스를 비켜 간다.
+  // 사용자가 슬라이더로 옮긴 만큼(offX/offY)은 이 회피 규칙과 상관없이 화면 안쪽 어디로든 옮길 수 있다.
+  const x0 = clamp(boxLeft ? pt.x - gapX - w : pt.x + gapX, margin, cw - w - margin);
+  let y0 = pt.y - gap * u - h * 1.5;
+  for (const r of avoid) {
+    if (x0 >= r.x + r.w || x0 + w <= r.x) continue; // 가로로 겹치지 않으면 상관없음
+    if (r.y + r.h / 2 < ch / 2) y0 = Math.max(y0, r.y + r.h + 10 * u);        // 위쪽 박스 아래로
+    else y0 = Math.min(y0, r.y - h - 4 * u);                                   // 아래쪽 박스 위로
+  }
+  const x = clamp(x0 + offX * cw, margin, cw - w - margin);
+  const y = clamp(y0 + offY * ch, margin, ch - h - margin);
 
   // 연결선: 지점 → 박스 옆면 중앙. 박스를 옮겨도 지점이 박스 오른쪽이면 우측 중앙, 왼쪽이면 좌측 중앙으로 붙는다
   const ax = pt.x > x + w / 2 ? x + w : x;
@@ -227,24 +236,19 @@ export function drawHud(ctx, w, h, info, meta) {
   const cardRect = showCard ? { ...place(cardPos, cw, chh, cardOffset), w: cw, h: chh } : null;
   const cardX = cardRect ? cardRect.x : 0, cardY = cardRect ? cardRect.y : 0;
   // 공항 정보박스가 위·아래 박스와 겹치지 않도록 허용 범위를 제한
-  let calloutMinY, cy = h;
-  for (const r of [topRect, cardRect]) {
-    if (!r) continue;
-    if (r.y + r.h / 2 < h / 2) calloutMinY = Math.max(calloutMinY ?? 0, r.y + r.h + 10 * u);
-    else cy = Math.min(cy, r.y - 4 * u);
-  }
+  const avoid = [topRect, cardRect].filter(Boolean);
 
   // 공항 콜아웃: 도착지는 줌인할수록 살짝 커진다. 붉은 타겟이 있으면 그 바깥에서 선이 시작한다
   const z = info.zoom;
   // 붉은 타겟(3D 씬)의 바깥에서 선이 시작한다. 타겟 반지름은 줌인할수록 도착 쪽만 커진다
   const gapOf = (on, zz, k = 1) => (on ? (24 + 30 * zz) * k + 4 : 8);
   if (meta.showOriginBox !== false) callout(ctx, info.origin, u, {
-    minY: calloutMinY, maxY: cy, scale: sc * (meta.originBoxScale ?? 1), gap: gapOf(meta.showOriginTarget, 0, meta.originTargetScale ?? 1), color: '#4ade80', tag: '출발 · DEPARTURE', offX: meta.originBoxX ?? 0, offY: meta.originBoxY ?? 0,
+    avoid, scale: sc * (meta.originBoxScale ?? 1), gap: gapOf(meta.showOriginTarget, 0, meta.originTargetScale ?? 1), color: '#4ade80', tag: '출발 · DEPARTURE', offX: meta.originBoxX ?? 0, offY: meta.originBoxY ?? 0,
     name: `${meta.origin.ko || meta.origin.en}`, sub: `${meta.originCountry.ko} · ${meta.origin.iata}`,
     alpha: intro * (1 - smooth((z - 0.2) / 0.5) * 0.9),
   });
   if (meta.showDestBox !== false) callout(ctx, info.dest, u, {
-    minY: calloutMinY, maxY: cy, scale: Math.min(sc, 0.7) * (meta.destBoxScale ?? 1), gap: gapOf(meta.showDestTarget, z, meta.destTargetScale ?? 1), color: '#ffb020', tag: '도착 · ARRIVAL', offX: meta.destBoxX ?? 0, offY: meta.destBoxY ?? 0, // 도착 정보박스는 기본 70% 크기
+    avoid, scale: Math.min(sc, 0.7) * (meta.destBoxScale ?? 1), gap: gapOf(meta.showDestTarget, z, meta.destTargetScale ?? 1), color: '#ffb020', tag: '도착 · ARRIVAL', offX: meta.destBoxX ?? 0, offY: meta.destBoxY ?? 0, // 도착 정보박스는 기본 70% 크기
     name: `${meta.dest.ko || meta.dest.en}`, sub: `${meta.destCountry.ko} · ${meta.dest.iata}`,
     alpha: intro,
   });

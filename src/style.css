@@ -219,3 +219,7 @@ textarea, .sublist input[type=text] { width: 100%; background: #0e1730; color: v
 .posgrid button[aria-pressed="true"] { background: #2b4a8a; border-color: rgba(150,190,255,.7); font-weight: 700; }
 
 .sg-sub { font-size: 11.5px; font-weight: 700; color: var(--mute); margin-top: 4px; padding-top: 8px; border-top: 1px dashed rgba(255,255,255,.12); }
+
+/* 노선에서 선택할 수 없는 항공사·터미널 */
+.chip.is-off, .chip:disabled { opacity: .32; cursor: not-allowed; filter: grayscale(.6); }
+.chip.is-off:hover, .chip:disabled:hover { background: inherit; }

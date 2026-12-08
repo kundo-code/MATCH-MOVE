@@ -24,28 +24,29 @@
       </header>
 
       <div class="panel-body">
-        <details class="sec" data-sec="airline">
-          <summary><span class="num">1</span><span class="t">항공사</span><span class="sum" id="sumAirline"></span></summary>
-          <div class="sec-body">
-            <div id="airlines"></div>
-          </div>
-        </details>
-
         <details class="sec" data-sec="origin" open>
-          <summary><span class="num">2</span><span class="t">출발 공항</span><span class="sum" id="sumOrigin"></span></summary>
+          <summary><span class="num">1</span><span class="t">출발 공항</span><span class="sum" id="sumOrigin"></span></summary>
           <div class="sec-body">
-            <div class="sg">
-              <div class="sg-title">대한민국 국제공항</div>
-              <div class="sg-body">
-                <select id="origin"></select>
-                <p class="hint">인천은 터미널별로 선택할 수 있습니다.</p>
-              </div>
-            </div>
+            <ol class="stepper">
+              <li class="stp" id="stpOCountry">
+                <span class="stp-n">1</span>
+                <div class="stp-c"><div class="stp-t">출발 국가 <small>현재는 한국 출발만 지원</small></div>
+                  <div class="chips"><button type="button" class="chip" aria-pressed="true">🇰🇷 대한민국</button></div></div>
+              </li>
+              <li class="stp" id="stpOAirport">
+                <span class="stp-n">2</span>
+                <div class="stp-c"><div class="stp-t">공항 <small>국제공항 8곳</small></div><select id="origin"></select></div>
+              </li>
+              <li class="stp" id="stpOTerm">
+                <span class="stp-n">3</span>
+                <div class="stp-c"><div class="stp-t">터미널 <small id="termHint"></small></div><div id="originTerm" class="chips"></div></div>
+              </li>
+            </ol>
           </div>
         </details>
 
-        <details class="sec" data-sec="dest" open>
-          <summary><span class="num">3</span><span class="t">도착 공항</span><span class="sum" id="sumDest"></span></summary>
+        <details class="sec" data-sec="dest">
+          <summary><span class="num">2</span><span class="t">도착 공항</span><span class="sum" id="sumDest"></span></summary>
           <div class="sec-body">
             <ol class="stepper">
               <li class="stp" id="stpRegion">
@@ -64,6 +65,16 @@
                 </div>
               </li>
             </ol>
+          </div>
+        </details>
+
+        <details class="sec" data-sec="airline">
+          <summary><span class="num">3</span><span class="t">항공사</span><span class="sum" id="sumAirline"></span></summary>
+          <div class="sec-body">
+            <p class="hint" id="airlineHint">출발·도착 공항을 고르면 그 노선을 운항하는 항공사만 활성화됩니다.</p>
+            <div id="airlines"></div>
+            <label class="check"><input type="checkbox" id="optAllAirlines" /> 운항 정보가 없는 항공사도 선택 허용</label>
+            <p class="hint">운항 가능 여부와 인천 터미널은 항공사 거점·취항 지역을 바탕으로 한 <b>추정</b>입니다. 실제 스케줄과 다를 수 있어요. 도착 공항 터미널은 데이터가 없어 항공사만 구분합니다.</p>
           </div>
         </details>
 

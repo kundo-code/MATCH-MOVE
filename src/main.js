@@ -6,6 +6,7 @@ import { exportMp4, canvasToPng, downloadBlob, supportsMp4Export } from './expor
 import { renderFlightAudio, scaleBuffer } from './sound.js';
 import { mixAudio, decodeAudioFile } from './mixer.js';
 import { preloadEmblems } from './logos.js';
+import { airlinesForRoute, terminalOf } from './data/operations.js';
 import { drawOverlays, fillTokens, INTRO_TEMPLATES, OUTRO_TEMPLATES } from './overlays.js';
 
 const $ = (id) => document.getElementById(id);
@@ -26,6 +27,7 @@ const state = {
   destId: DEFAULT_DEST,
   duration: 8,
   playing: true,
+  notice: '', // 항공사·터미널이 자동으로 바뀌었을 때 안내
   adaptive: true, // 미리보기 해상도 자동 조절
   t: 0,
   topPos: 'tr', // 항공 정보 박스 위치
@@ -66,8 +68,33 @@ const AIRLINE_GROUPS = [
   ['일본 · 중화권', ['JL', 'NH', 'CX', 'CA', 'MU', 'CI', 'BR']],
   ['동남아시아', ['SQ', 'TG', 'VN', 'VJ', 'PR', 'MH', 'GA', 'ID', 'AK']],
 ];
+const ALL_AIRLINE_IDS = AIRLINES.map((a) => a.id);
+const AIRLINE_ORDER = AIRLINE_GROUPS.flatMap(([, ids]) => ids);
+const allowAllAirlines = () => !!$('optAllAirlines')?.checked;
+/** 지금 노선(출발 공항 → 도착 공항)에서 고를 수 있는 항공사 */
+const routeAirlines = () => (allowAllAirlines() ? new Set(ALL_AIRLINE_IDS) : airlinesForRoute(originOf(), destOf(), ALL_AIRLINE_IDS));
+const termId = (airlineId) => { const t = terminalOf(airlineId, 'ICN'); return t ? `ICN-${t}` : 'ICN-T1'; };
+
+/**
+ * 출발 공항·도착 공항·항공사·터미널 선택을 서로 맞춘다.
+ *  · 선택한 항공사가 이 노선을 운항하지 않으면 운항하는 첫 항공사로 바꾼다
+ *  · 인천이면 항공사가 쓰는 터미널로 맞춘다 (운항 정보 무시 옵션을 켠 경우는 사용자가 고른 터미널 유지)
+ */
+function reconcile() {
+  const avail = routeAirlines();
+  if (!avail.has(state.airline)) {
+    const next = AIRLINE_ORDER.find((id) => avail.has(id));
+    if (next) {
+      state.notice = `${airlineOf().ko}은(는) 이 노선을 운항하지 않아 ${AIRLINES.find((a) => a.id === next).ko}(으)로 바꿨어요.`;
+      state.airline = next;
+    }
+  }
+  if (originOf().iata === 'ICN' && !allowAllAirlines()) state.originId = termId(state.airline);
+}
+
 function buildAirlineChips() {
   const box = $('airlines');
+  const avail = routeAirlines();
   box.innerHTML = '';
   for (const [title, ids] of AIRLINE_GROUPS) {
     const sg = document.createElement('div');
@@ -77,23 +104,60 @@ function buildAirlineChips() {
     for (const id of ids) {
       const a = AIRLINES.find((x) => x.id === id);
       if (!a) continue;
+      const on = avail.has(id);
       const b = document.createElement('button');
-      b.className = 'chip';
+      b.className = `chip${on ? '' : ' is-off'}`;
       b.type = 'button';
+      b.disabled = !on;
+      b.title = on ? '' : '이 노선의 운항 정보가 없습니다 (추정)';
       b.innerHTML = `<i style="background:${a.route}"></i>${a.ko}`;
       b.setAttribute('aria-pressed', a.id === state.airline);
-      b.onclick = () => { state.airline = a.id; buildAirlineChips(); applyFlight(); };
+      b.onclick = () => { state.airline = a.id; state.notice = ''; applyFlight(); };
       body.appendChild(b);
     }
     box.appendChild(sg);
   }
+  const o = originOf(), d = destOf();
+  $('airlineHint').textContent = state.notice || `${o.ko} → ${d.ko || d.en}: 운항 가능 ${avail.size}개 항공사${allowAllAirlines() ? ' (제한 없음)' : ''}`;
 }
 
+/** 출발 공항(터미널은 인천만) */
 function buildOrigins() {
   const sel = $('origin');
-  sel.innerHTML = data.origins.map((o) => `<option value="${o.id}">${o.ko} (${o.iata})</option>`).join('');
-  sel.value = state.originId;
-  sel.onchange = () => { state.originId = sel.value; applyFlight(); };
+  const airports = [];
+  for (const o of data.origins) if (!airports.some((a) => a.iata === o.iata)) airports.push(o);
+  sel.innerHTML = airports.map((o) => `<option value="${o.iata}">${o.iata === 'ICN' ? '인천국제공항' : o.ko} (${o.iata})</option>`).join('');
+  sel.value = originOf().iata;
+  sel.onchange = () => {
+    state.originId = sel.value === 'ICN' ? termId(state.airline) : sel.value;
+    state.notice = '';
+    applyFlight();
+  };
+  // 터미널: 인천은 T1/T2 중 이 노선의 항공사가 쓰는 터미널만 활성화. 고르면 그 터미널을 쓰는 항공사로 바뀐다
+  const box = $('originTerm');
+  box.innerHTML = '';
+  const isIcn = originOf().iata === 'ICN';
+  const avail = routeAirlines();
+  for (const t of ['T1', 'T2']) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    const serving = isIcn && [...avail].some((id) => terminalOf(id, 'ICN') === t);
+    b.className = `chip${serving ? '' : ' is-off'}`;
+    b.disabled = !serving;
+    b.textContent = `제${t[1]}터미널`;
+    b.title = isIcn ? (serving ? '' : '이 노선을 운항하는 항공사가 이 터미널을 쓰지 않습니다 (추정)') : '';
+    b.setAttribute('aria-pressed', isIcn && originOf().id === `ICN-${t}`);
+    b.onclick = () => {
+      if (!allowAllAirlines() && terminalOf(state.airline, 'ICN') !== t) {
+        const next = AIRLINE_ORDER.find((id) => avail.has(id) && terminalOf(id, 'ICN') === t);
+        if (next) { state.notice = `제${t[1]}터미널을 쓰는 ${AIRLINES.find((a) => a.id === next).ko}(으)로 바꿨어요.`; state.airline = next; }
+      }
+      state.originId = `ICN-${t}`;
+      applyFlight();
+    };
+    box.appendChild(b);
+  }
+  $('termHint').textContent = isIcn ? '항공사가 쓰는 터미널만 활성화' : '이 공항은 터미널 구분이 없습니다';
 }
 
 const KO = (a, b) => a.localeCompare(b, 'ko');
@@ -274,6 +338,9 @@ function trackTiles() {
 }
 
 function applyFlight() {
+  reconcile();
+  buildAirlineChips();
+  buildOrigins();
   const o = originOf(), d = destOf(), a = airlineOf();
   refreshMeta();
   // 동남아시아는 아시아 전체가 보이는 넓은 시작 화면이 기본
@@ -803,7 +870,7 @@ function setupPanel() {
   updateSummaries = () => {
     if (!meta) return;
     const q = { '1080': 'FHD', '1440': 'QHD', '2160': '4K' }[$('quality').value];
-    t('sumAirline', meta.airline.ko);
+    t('sumAirline', `${meta.airline.ko} · 운항 ${routeAirlines().size}개`);
     t('sumOrigin', meta.origin.ko || meta.origin.en);
     t('sumDest', `${meta.destCountry.ko} · ${meta.dest.ko || meta.dest.en}`);
     t('sumTime', `가는 편 ${formatDuration(meta.outMin)} · 오는 편 ${formatDuration(meta.backMin)}`);
@@ -828,7 +895,7 @@ function setupPanel() {
 
   // 접기 상태 기억 (저장소를 쓸 수 없는 환경에서도 동작)
   // 1~9번 큰 항목은 한 번에 하나만 펼쳐진다: 다른 항목을 열면 나머지는 자동으로 접힌다. 그 안의 소항목(그룹)은 자유롭게 접고 편다.
-  const KEY = 'match-move.panel.v3';
+  const KEY = 'match-move.panel.v4';
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { /* 무시 */ }
   const all = [...panel.querySelectorAll('details')];
@@ -836,7 +903,7 @@ function setupPanel() {
   // toggle 이벤트는 비동기로 오므로 시간으로 막는다: 처음 구성하거나 펼치기/접기 버튼으로 한꺼번에 바꾸는 동안에는 한 개만 열기 규칙을 쓰지 않는다
   let quietUntil = performance.now() + 400;
   // 저장된 값에서 처음 열려 있던 큰 항목 하나만 연다 (없으면 도착 공항)
-  const firstOpen = secs.find((d) => saved[d.dataset.sec] === true)?.dataset.sec ?? 'dest';
+  const firstOpen = secs.find((d) => saved[d.dataset.sec] === true)?.dataset.sec ?? 'origin';
   all.forEach((d, i) => {
     const id = d.dataset.sec || `grp${i}`;
     d.dataset.key = id;
@@ -949,7 +1016,7 @@ async function init() {
   hudCtx = hudCanvas.getContext('2d');
   window.__app = { scene, state, get meta() { return meta; }, compose: (W, H) => makeComposer(W, H), ensureAssets, getAudioBuffer, totalSec, scaleBuffer, storyCfg };
 
-  buildAirlineChips(); buildOrigins(); buildRegions(); buildCountries(); buildDestinations(); updateStepLocks();
+  reconcile(); buildAirlineChips(); buildOrigins(); buildRegions(); buildCountries(); buildDestinations(); updateStepLocks();
   syncPreviewSize();
   await scene.ready;
   applyFlight();
@@ -964,6 +1031,7 @@ async function init() {
   wireStory();
   setupPanel();
   syncViewUi();
+  $('optAllAirlines').onchange = () => { state.notice = ''; applyFlight(); };
   $('optIntro').onchange = () => scene.setOptions({ globeIntro: $('optIntro').checked });
   ['outMin', 'backMin'].forEach((id) => $(id).addEventListener('input', reflow));
   makeCombo($('country')); makeCombo($('dest'));
