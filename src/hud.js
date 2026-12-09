@@ -3,6 +3,9 @@ import { formatDuration } from './flight.js';
 import { IMAGERY_ATTRIBUTION } from './satellite.js';
 import { drawLogoMark, emblemSize, drawEmblem } from './logos.js';
 
+/** 마지막으로 그린 HUD의 배치(캔버스 픽셀). 상단 항공 정보 박스를 눌렀는지 판별하는 데 쓴다 */
+export const hudLayout = { w: 0, h: 0, top: null };
+
 export const FONT = "'Noto Sans KR','Pretendard','Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif";
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
@@ -237,6 +240,7 @@ export function drawHud(ctx, w, h, info, meta) {
   const cardX = cardRect ? cardRect.x : 0, cardY = cardRect ? cardRect.y : 0;
   // 공항 정보박스가 위·아래 박스와 겹치지 않도록 허용 범위를 제한
   const avoid = [topRect, cardRect].filter(Boolean);
+  hudLayout.w = w; hudLayout.h = h; hudLayout.top = topRect;
 
   // 공항 콜아웃: 도착지는 줌인할수록 살짝 커진다. 붉은 타겟이 있으면 그 바깥에서 선이 시작한다
   const z = info.zoom;

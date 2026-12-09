@@ -74,6 +74,7 @@
             <p class="hint" id="airlineHint">출발·도착 공항을 고르면 그 노선을 운항하는 항공사만 활성화됩니다.</p>
             <div id="airlines"></div>
             <label class="check"><input type="checkbox" id="optAllAirlines" /> 운항 정보가 없는 항공사도 선택 허용</label>
+            <button id="airlineSchedBtn" class="mini" type="button">운항 스케줄 보기 (팝업)</button>
             <p class="hint">운항 가능 여부와 인천 터미널은 항공사 거점·취항 지역을 바탕으로 한 <b>추정</b>입니다. 실제 스케줄과 다를 수 있어요. 도착 공항 터미널은 데이터가 없어 항공사만 구분합니다.</p>
           </div>
         </details>
@@ -397,6 +398,24 @@
               </div>
             </div>
             <div class="sg">
+              <div class="sg-title">운항 스케줄 카드</div>
+              <div class="sg-body">
+                <label class="check"><input type="checkbox" id="schedOn" /> 영상·이미지에 운항 스케줄 카드 출력</label>
+                <p class="hint" id="schedStatus"></p>
+                <label class="zoomrow">나타나는 시점 <output id="schedStartOut">0.5초</output>
+                  <input id="schedStart" type="range" min="0" max="30" step="0.5" value="0.5" />
+                </label>
+                <label class="zoomrow">보여주는 시간 <output id="schedDurOut">4초</output>
+                  <input id="schedDur" type="range" min="1" max="12" step="0.5" value="4" />
+                </label>
+                <label class="zoomrow">카드 크기 <output id="schedScaleOut">100%</output>
+                  <input id="schedScale" type="range" min="60" max="160" step="5" value="100" />
+                </label>
+                <button id="schedOpen" class="mini" type="button">운항 스케줄 보기 (팝업)</button>
+                <small class="hint2">화면 오른쪽 위의 항공 정보 박스를 눌러도 같은 팝업이 열립니다. 팝업은 미리보기에서만 보이고, 위 체크박스를 켜면 지정한 시간 동안 영상에도 카드가 나옵니다.</small>
+              </div>
+            </div>
+            <div class="sg">
               <div class="sg-title">자막</div>
               <div class="sg-body">
                 <label class="check"><input type="checkbox" id="optSubs" checked /> 자막 표시</label>
@@ -570,6 +589,17 @@
         <span id="clock">0:00 / 0:15</span>
       </div>
     </main>
+  </div>
+  <div id="schedModal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="schedTitle">
+    <div class="modal-card">
+      <button id="schedClose" class="modal-x" type="button" aria-label="닫기">✕</button>
+      <div id="schedBody"></div>
+      <div class="modal-foot">
+        <label class="filebtn">스케줄 JSON 불러오기<input id="schedFile" type="file" accept=".json,application/json" hidden /></label>
+        <button id="schedClear" class="link" type="button">불러온 데이터 지우기</button>
+        <span id="schedMsg" class="fname"></span>
+      </div>
+    </div>
   </div>
   <script type="module" src="/src/main.js"></script>
 </body>

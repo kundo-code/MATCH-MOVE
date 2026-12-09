@@ -25,8 +25,8 @@ const OPS = {
 };
 const KOREAN = new Set(['KE', 'OZ', '7C', 'LJ', 'TW', 'BX', 'RS', 'ZE', 'YP']);
 
-/** 인천공항 제2터미널을 쓰는 항공사 (대한항공 계열·스카이팀 파트너). 나머지는 제1터미널 */
-const ICN_T2 = new Set(['KE', 'LJ', 'CI', 'VN', 'GA', 'MU']);
+/** 인천공항 제2터미널을 쓰는 항공사 (대한항공·아시아나 계열·스카이팀 파트너). 나머지는 제1터미널 */
+const ICN_T2 = new Set(['KE', 'OZ', 'LJ', 'CI', 'GA', 'MU']);
 
 const iataOf = (origin) => origin.iata || origin.id.split('-')[0];
 
@@ -43,14 +43,20 @@ export function airlineOperates(airlineId, originIata, dest) {
   return false;
 }
 
-/** 노선에서 운항 가능한 항공사 ID 집합 */
-export function airlinesForRoute(origin, dest, allIds) {
+/**
+ * 노선에서 운항 가능한 항공사 ID 집합.
+ * 스케줄 데이터(schedule)가 있는 노선은 그 데이터의 항공사만, 없으면 추정 규칙으로 정한다.
+ */
+export function airlinesForRoute(origin, dest, allIds, schedule = null) {
+  if (schedule) return new Set(allIds.filter((id) => schedule.airlines.some((a) => a.code === id)));
   const o = iataOf(origin);
   return new Set(allIds.filter((id) => airlineOperates(id, o, dest)));
 }
 
-/** 인천공항 터미널 번호('T1' | 'T2'). 인천이 아니면 null */
-export function terminalOf(airlineId, originIata) {
+/** 인천공항 터미널 번호('T1' | 'T2'). 스케줄 데이터에 터미널이 있으면 그 값을, 아니면 추정 규칙. 인천이 아니면 null */
+export function terminalOf(airlineId, originIata, schedule = null) {
   if (originIata !== 'ICN') return null;
+  const t = schedule?.airlines.find((a) => a.code === airlineId)?.terminal;
+  if (t === 'T1' || t === 'T2') return t;
   return ICN_T2.has(airlineId) ? 'T2' : 'T1';
 }

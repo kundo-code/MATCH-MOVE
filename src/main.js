@@ -7,6 +7,8 @@ import { renderFlightAudio, scaleBuffer } from './sound.js';
 import { mixAudio, decodeAudioFile } from './mixer.js';
 import { preloadEmblems } from './logos.js';
 import { airlinesForRoute, terminalOf } from './data/operations.js';
+import { loadSchedules, scheduleFor, importSchedules, clearImported, SCHEDULE_TEMPLATE } from './data/schedules.js';
+import { hudLayout } from './hud.js';
 import { drawOverlays, fillTokens, INTRO_TEMPLATES, OUTRO_TEMPLATES } from './overlays.js';
 
 const $ = (id) => document.getElementById(id);
@@ -72,8 +74,11 @@ const ALL_AIRLINE_IDS = AIRLINES.map((a) => a.id);
 const AIRLINE_ORDER = AIRLINE_GROUPS.flatMap(([, ids]) => ids);
 const allowAllAirlines = () => !!$('optAllAirlines')?.checked;
 /** 지금 노선(출발 공항 → 도착 공항)에서 고를 수 있는 항공사 */
-const routeAirlines = () => (allowAllAirlines() ? new Set(ALL_AIRLINE_IDS) : airlinesForRoute(originOf(), destOf(), ALL_AIRLINE_IDS));
-const termId = (airlineId) => { const t = terminalOf(airlineId, 'ICN'); return t ? `ICN-${t}` : 'ICN-T1'; };
+/** 지금 노선의 운항 스케줄 데이터 (없으면 null) */
+const routeSchedule = () => scheduleFor(originOf().iata, destOf().iata);
+const routeAirlines = () => (allowAllAirlines() ? new Set(ALL_AIRLINE_IDS) : airlinesForRoute(originOf(), destOf(), ALL_AIRLINE_IDS, routeSchedule()));
+const termOf = (airlineId) => terminalOf(airlineId, 'ICN', routeSchedule());
+const termId = (airlineId) => { const t = termOf(airlineId); return t ? `ICN-${t}` : 'ICN-T1'; };
 
 /**
  * 출발 공항·도착 공항·항공사·터미널 선택을 서로 맞춘다.
@@ -141,15 +146,15 @@ function buildOrigins() {
   for (const t of ['T1', 'T2']) {
     const b = document.createElement('button');
     b.type = 'button';
-    const serving = isIcn && [...avail].some((id) => terminalOf(id, 'ICN') === t);
+    const serving = isIcn && [...avail].some((id) => termOf(id) === t);
     b.className = `chip${serving ? '' : ' is-off'}`;
     b.disabled = !serving;
     b.textContent = `제${t[1]}터미널`;
     b.title = isIcn ? (serving ? '' : '이 노선을 운항하는 항공사가 이 터미널을 쓰지 않습니다 (추정)') : '';
     b.setAttribute('aria-pressed', isIcn && originOf().id === `ICN-${t}`);
     b.onclick = () => {
-      if (!allowAllAirlines() && terminalOf(state.airline, 'ICN') !== t) {
-        const next = AIRLINE_ORDER.find((id) => avail.has(id) && terminalOf(id, 'ICN') === t);
+      if (!allowAllAirlines() && termOf(state.airline) !== t) {
+        const next = AIRLINE_ORDER.find((id) => avail.has(id) && termOf(id) === t);
         if (next) { state.notice = `제${t[1]}터미널을 쓰는 ${AIRLINES.find((a) => a.id === next).ko}(으)로 바꿨어요.`; state.airline = next; }
       }
       state.originId = `ICN-${t}`;
@@ -339,6 +344,8 @@ function trackTiles() {
 
 function applyFlight() {
   reconcile();
+  story.dirty = true; // 노선이 바뀌면 스케줄 카드 내용도 다시 만든다
+  updateSchedStatus();
   buildAirlineChips();
   buildOrigins();
   const o = originOf(), d = destOf(), a = airlineOf();
@@ -658,6 +665,65 @@ async function startRecording() {
 }
 function stopRecording() { if (recorder.mr?.state === 'recording') recorder.mr.stop(); }
 
+// ── 운항 스케줄: 팝업 + 영상 출력 ────────────────────────────────────────
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/** 팝업 내용: 스케줄 데이터가 있으면 표로, 없으면 추정 운항 항공사 목록과 데이터 추가 방법 */
+function scheduleHtml() {
+  const o = originOf(), d = destOf(), s = routeSchedule();
+  if (s) {
+    const rows = s.airlines.map((a) => a.flights.map((f, i) => `<tr>${i === 0 ? `<td rowspan="${a.flights.length}" class="al"><b>${esc(a.name)}</b> <small>(${esc(a.code)})</small>${a.terminal ? ` <span class="tag">${esc(a.terminal)}</span>` : ''}</td>` : ''}<td><b>${esc(f.no)}</b></td><td>${esc(f.dep)} → ${esc(f.arr)}</td><td>${esc(f.freq)}</td></tr>`).join('')).join('');
+    return `<h2 id="schedTitle">${esc(s.title || `${o.iata} → ${d.iata} 운항 스케줄`)}</h2>
+      ${s.summary ? `<p class="sum-line">${esc(s.summary)}</p>` : ''}
+      <table class="sched"><thead><tr><th>항공사</th><th>편명</th><th>${esc(o.iata)} 출발 → ${esc(d.iata)} 도착</th><th>운항 횟수</th></tr></thead><tbody>${rows}</tbody></table>
+      ${(s.notes || []).length ? `<ul class="notes">${s.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+      ${s.source ? `<p class="src">출처: ${esc(s.source)}</p>` : ''}`;
+  }
+  const est = [...routeAirlines()].map((id) => AIRLINES.find((a) => a.id === id)).filter(Boolean);
+  return `<h2 id="schedTitle">${esc(o.iata)} → ${esc(d.iata)} 운항 정보</h2>
+    <p class="sum-line">이 노선의 스케줄 데이터가 없습니다. 아래는 항공사 거점·취항 지역으로 추정한 <b>운항 가능 항공사</b>이며 편명·시간은 알 수 없습니다.</p>
+    <p>${est.length ? est.map((a) => { const t = o.iata === 'ICN' ? termOf(a.id) : null; return `<span class="chip static">${esc(a.ko)}${t ? ` · ${t}` : ''}</span>`; }).join(' ') : '추정되는 항공사가 없습니다.'}</p>
+    <p class="src">스케줄을 추가하려면 아래 “스케줄 JSON 불러오기”로 파일을 불러오거나 <code>public/data/schedules.json</code>에 노선을 넣으세요. 형식 예시:</p>
+    <details><summary>JSON 형식 보기</summary><pre>${esc(SCHEDULE_TEMPLATE)}</pre></details>`;
+}
+
+function openSchedule() {
+  $('schedBody').innerHTML = scheduleHtml();
+  $('schedMsg').textContent = '';
+  $('schedModal').hidden = false;
+  $('schedClose').focus();
+}
+function closeSchedule() { $('schedModal').hidden = true; }
+
+function wireSchedule() {
+  $('schedOpen').onclick = openSchedule;
+  $('airlineSchedBtn').onclick = openSchedule;
+  $('schedClose').onclick = closeSchedule;
+  $('schedModal').addEventListener('pointerdown', (e) => { if (e.target === $('schedModal')) closeSchedule(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('schedModal').hidden) closeSchedule(); });
+  $('schedFile').onchange = async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try {
+      const n = importSchedules(await f.text());
+      $('schedMsg').textContent = `${n}개 노선을 불러왔습니다.`;
+      story.dirty = true; applyFlight(); $('schedBody').innerHTML = scheduleHtml();
+    } catch (err) { $('schedMsg').textContent = `불러오기 실패: ${err.message}`; }
+  };
+  $('schedClear').onclick = () => { clearImported(); story.dirty = true; applyFlight(); $('schedBody').innerHTML = scheduleHtml(); $('schedMsg').textContent = '불러온 데이터를 지웠습니다.'; };
+  $('schedOn').addEventListener('change', updateSchedStatus);
+}
+
+/** 설정 패널에 이 노선의 스케줄 데이터 유무를 알린다 */
+function updateSchedStatus() {
+  const el = $('schedStatus');
+  if (!el) return;
+  const s = routeSchedule();
+  el.textContent = s
+    ? `이 노선(${originOf().iata}→${destOf().iata})의 스케줄 데이터가 있습니다 (${s.airlines.length}개 항공사).`
+    : `이 노선(${originOf().iata}→${destOf().iata})은 스케줄 데이터가 없어 카드가 출력되지 않습니다. 팝업에서 JSON을 불러와 추가할 수 있어요.`;
+}
+
 // ── 인트로 · 아웃트로 · 자막 ─────────────────────────────────────────────
 const story = { subs: [], dirty: true, cfg: null, logo: null, logoPos: 'br' };
 function storyCfg() {
@@ -674,6 +740,7 @@ function storyCfg() {
     },
     intro: part('intro'), outro: part('outro'),
     subs: $('optSubs').checked ? story.subs.map((x) => ({ ...x })) : [],
+    sched: { on: $('schedOn').checked, start: +$('schedStart').value, dur: +$('schedDur').value, scale: +$('schedScale').value / 100, entry: routeSchedule() },
     subPos: $('subPos').value, subOffset: +$('subOffset').value / 100, subBg: $('subBg').checked, subSize: +$('subSize').value / 100,
   };
   return story.cfg;
@@ -714,7 +781,7 @@ function wireStory() {
   for (const [id, list] of [['introTpl', INTRO_TEMPLATES], ['outroTpl', OUTRO_TEMPLATES]]) {
     $(id).innerHTML = list.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
   }
-  for (const [id, out, f] of [['introDur', 'introDurOut', (v) => `${v}초`], ['outroDur', 'outroDurOut', (v) => `${v}초`], ['outroHold', 'holdOut', (v) => `${v}초`], ['subSize', 'subSizeOut', (v) => `${v}%`], ['subOffset', 'subOffsetOut', (v) => `${v}%`], ['logoSize', 'logoSizeOut', (v) => `${v}%`], ['logoOffset', 'logoOffsetOut', (v) => `${v}%`], ['subBgAlpha', 'subBgAlphaOut', (v) => `${v}%`], ['subOutlineW', 'subOutlineWOut', (v) => `${v}`], ['subShadowAlpha', 'subShadowAlphaOut', (v) => `${v}%`]]) {
+  for (const [id, out, f] of [['introDur', 'introDurOut', (v) => `${v}초`], ['outroDur', 'outroDurOut', (v) => `${v}초`], ['outroHold', 'holdOut', (v) => `${v}초`], ['subSize', 'subSizeOut', (v) => `${v}%`], ['subOffset', 'subOffsetOut', (v) => `${v}%`], ['schedStart', 'schedStartOut', (v) => `${v}초`], ['schedDur', 'schedDurOut', (v) => `${v}초`], ['schedScale', 'schedScaleOut', (v) => `${v}%`], ['logoSize', 'logoSizeOut', (v) => `${v}%`], ['logoOffset', 'logoOffsetOut', (v) => `${v}%`], ['subBgAlpha', 'subBgAlphaOut', (v) => `${v}%`], ['subOutlineW', 'subOutlineWOut', (v) => `${v}`], ['subShadowAlpha', 'subShadowAlphaOut', (v) => `${v}%`]]) {
     $(id).addEventListener('input', (e) => { $(out).textContent = f(e.target.value); });
   }
   const dirty = () => { story.dirty = true; };
@@ -747,6 +814,7 @@ function wireStory() {
   };
   $('logoClear').onclick = () => { story.logo = null; $('logoName').textContent = '선택 안 됨'; $('logoClear').hidden = true; story.dirty = true; };
   renderSubList();
+  wireSchedule();
 }
 
 // ── 시점 컨트롤러 ─────────────────────────────────────────────────────
@@ -840,7 +908,7 @@ function wireView() {
   let drag = null;
   stage.addEventListener('pointerdown', (e) => {
     const rect = stage.getBoundingClientRect();
-    drag = { x: e.clientX, y: e.clientY, h: rect.height, mode: e.shiftKey || e.button === 2 ? 'rotate' : 'pan', start: { ...activeTgt() } };
+    drag = { x: e.clientX, y: e.clientY, h: rect.height, moved: 0, mode: e.shiftKey || e.button === 2 ? 'rotate' : 'pan', start: { ...activeTgt() } };
     stage.setPointerCapture(e.pointerId);
     stage.classList.add('dragging');
   });
@@ -848,6 +916,7 @@ function wireView() {
     if (!drag) return;
     const t = activeTgt();
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
     if (drag.mode === 'pan') {
       t.panX = drag.start.panX - dx / drag.h;
       t.panY = drag.start.panY + dy / drag.h;
@@ -858,6 +927,16 @@ function wireView() {
     syncViewUi();
   });
   const end = () => { drag = null; stage.classList.remove('dragging'); };
+  // 상단 항공 정보 박스를 (드래그 없이) 누르면 운항 스케줄 팝업을 연다
+  const onTopBox = (e) => {
+    const r = hudLayout.top;
+    if (!r || !hudLayout.w) return false;
+    const rect = stage.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * hudLayout.w, y = ((e.clientY - rect.top) / rect.height) * hudLayout.h;
+    return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+  };
+  stage.addEventListener('pointerup', (e) => { if (drag && drag.moved < 5 && e.button === 0 && !state.exporting && onTopBox(e)) openSchedule(); });
+  stage.addEventListener('pointermove', (e) => { if (!drag) stage.style.cursor = onTopBox(e) ? 'pointer' : ''; });
   stage.addEventListener('pointerup', end);
   stage.addEventListener('pointercancel', end);
 }
@@ -1012,6 +1091,7 @@ function wirePointOptions() {
 // ── 시작 ──────────────────────────────────────────────────────────────
 async function init() {
   data = await (await fetch('data/airports.json')).json();
+  await loadSchedules();
   scene = new GlobeScene(glCanvas);
   hudCtx = hudCanvas.getContext('2d');
   window.__app = { scene, state, get meta() { return meta; }, compose: (W, H) => makeComposer(W, H), ensureAssets, getAudioBuffer, totalSec, scaleBuffer, storyCfg };

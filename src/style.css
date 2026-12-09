@@ -223,3 +223,23 @@ textarea, .sublist input[type=text] { width: 100%; background: #0e1730; color: v
 /* 노선에서 선택할 수 없는 항공사·터미널 */
 .chip.is-off, .chip:disabled { opacity: .32; cursor: not-allowed; filter: grayscale(.6); }
 .chip.is-off:hover, .chip:disabled:hover { background: inherit; }
+
+/* 운항 스케줄 팝업 */
+.modal { position: fixed; inset: 0; z-index: 50; background: rgba(2,6,16,.66); display: grid; place-items: center; padding: 24px; }
+.modal[hidden] { display: none; }
+.modal-card { position: relative; width: min(860px, 100%); max-height: min(88vh, 920px); overflow: auto; background: #0e1730; border: 1px solid rgba(130,175,255,.4); border-radius: 16px; padding: 26px 28px 18px; box-shadow: 0 24px 80px rgba(0,0,0,.55); }
+.modal-x { position: absolute; right: 14px; top: 12px; background: transparent; border: 0; color: var(--mute); font-size: 20px; cursor: pointer; }
+.modal-x:hover { color: #fff; }
+.modal h2 { margin: 0 28px 10px 0; font-size: 20px; }
+.modal .sum-line { color: #c9d6ee; line-height: 1.6; font-size: 14px; margin: 0 0 14px; }
+table.sched { width: 100%; border-collapse: collapse; font-size: 13.5px; margin-bottom: 14px; }
+table.sched th { text-align: left; color: var(--mute); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+table.sched td { padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,.06); vertical-align: top; }
+table.sched td.al { border-right: 1px solid rgba(255,255,255,.06); white-space: nowrap; }
+table.sched small { color: var(--mute); }
+.tag { display: inline-block; padding: 1px 6px; border-radius: 6px; background: #1f3566; color: #cfe0ff; font-size: 11.5px; font-weight: 700; }
+.modal .notes { margin: 0 0 12px; padding-left: 18px; color: #c9d6ee; font-size: 13px; line-height: 1.6; }
+.modal .src { color: var(--mute); font-size: 12px; margin: 8px 0; }
+.modal pre { background: #08101f; padding: 12px; border-radius: 8px; overflow: auto; font-size: 12px; }
+.modal-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 10px; }
+.chip.static { cursor: default; display: inline-block; margin: 2px; }

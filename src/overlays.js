@@ -168,6 +168,78 @@ function rgba(hex, a) {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
 
+/** 운항 스케줄 카드: 지정한 시간 동안 화면 가운데에 나타났다 사라진다 */
+function drawScheduleCard(ctx, w, h, u, sec, cfg) {
+  const sc = cfg.sched;
+  if (!sc || !sc.on || !sc.entry) return;
+  const a = smooth((sec - sc.start) / 0.35) * smooth((sc.start + sc.dur - sec) / 0.35);
+  if (a <= 0.01) return;
+  const e = sc.entry;
+  const portrait = h > w;
+  const k = u * sc.scale * (portrait ? 0.78 : 1);
+  const rows = [];
+  for (const al of e.airlines) al.flights.forEach((f, i) => rows.push({ al, f, first: i === 0, n: al.flights.length }));
+  const fs = 21 * k, hs = 15 * k, pad = 26 * k;
+  const maxW = w * (portrait ? 0.94 : 0.8);
+  ctx.save();
+  ctx.globalAlpha = a;
+  // 열 너비 (글자 폭에 맞춰)
+  ctx.font = `700 ${fs}px ${FONT}`;
+  const colAl = Math.max(...e.airlines.map((al) => ctx.measureText(`${al.name}${al.terminal ? `  ${al.terminal}` : ''}`).width)) + 16 * k;
+  const colNo = Math.max(...rows.map((r) => ctx.measureText(r.f.no).width)) + 16 * k;
+  ctx.font = `500 ${fs}px ${FONT}`;
+  const colTm = Math.max(...rows.map((r) => ctx.measureText(`${r.f.dep} → ${r.f.arr}`).width)) + 16 * k;
+  const colFq = Math.max(...rows.map((r) => ctx.measureText(r.f.freq).width)) + 8 * k;
+  const tableW = colAl + colNo + colTm + colFq;
+  // 제목·요약 줄바꿈
+  ctx.font = `800 ${26 * k}px ${FONT}`;
+  const titleLines = wrapLines(ctx, e.title || '', Math.min(maxW, Math.max(tableW, 520 * k)) - pad * 2);
+  ctx.font = `500 ${hs * 1.05}px ${FONT}`;
+  const sumLines = e.summary ? wrapLines(ctx, e.summary, Math.min(maxW, Math.max(tableW, 520 * k)) - pad * 2) : [];
+  const cardW = Math.min(maxW, Math.max(tableW + pad * 2, 520 * k));
+  const rowH = fs * 1.55, headH = hs * 2;
+  const cardH = pad * 2 + titleLines.length * 30 * k + (sumLines.length ? sumLines.length * hs * 1.5 + 10 * k : 0) + headH + rows.length * rowH + 6 * k;
+  const s = Math.min(1, (h * 0.9) / cardH, maxW / cardW);   // 화면에 다 들어오도록 축소
+  const cx = w / 2, cy = h / 2 + (1 - a) * 14 * u;
+  ctx.translate(cx, cy); ctx.scale(s, s);
+  const x0 = -cardW / 2, y0 = -cardH / 2;
+  ctx.beginPath(); ctx.roundRect(x0, y0, cardW, cardH, 22 * k);
+  ctx.fillStyle = 'rgba(8,14,28,0.86)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.2)'; ctx.lineWidth = 1.5 * k; ctx.stroke();
+  let y = y0 + pad;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+  ctx.fillStyle = '#ffffff'; ctx.font = `800 ${26 * k}px ${FONT}`;
+  titleLines.forEach((l) => { ctx.fillText(l, x0 + pad, y); y += 30 * k; });
+  if (sumLines.length) {
+    y += 4 * k; ctx.fillStyle = '#c9d6ee'; ctx.font = `500 ${hs * 1.05}px ${FONT}`;
+    sumLines.forEach((l) => { ctx.fillText(l, x0 + pad, y); y += hs * 1.5; });
+    y += 6 * k;
+  }
+  // 표 머리글
+  const colX = [x0 + pad, x0 + pad + colAl, x0 + pad + colAl + colNo, x0 + pad + colAl + colNo + colTm];
+  ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = `600 ${hs}px ${FONT}`;
+  ['항공사', '편명', '출발 → 도착', '운항 횟수'].forEach((t, i) => ctx.fillText(t, colX[i], y + 2 * k));
+  y += headH;
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = 1 * k;
+  ctx.beginPath(); ctx.moveTo(x0 + pad, y - 4 * k); ctx.lineTo(x0 + cardW - pad, y - 4 * k); ctx.stroke();
+  rows.forEach((r) => {
+    if (r.first) {
+      ctx.fillStyle = '#ffffff'; ctx.font = `700 ${fs}px ${FONT}`;
+      ctx.fillText(r.al.name, colX[0], y);
+      if (r.al.terminal) {
+        const nw = ctx.measureText(r.al.name).width; // 글자 크기를 바꾸기 전에 이름 폭을 잰다
+        ctx.fillStyle = '#7dd3fc'; ctx.font = `700 ${fs * 0.72}px ${FONT}`;
+        ctx.fillText(r.al.terminal, colX[0] + nw + 8 * k, y + fs * 0.2);
+      }
+    }
+    ctx.fillStyle = '#ffffff'; ctx.font = `700 ${fs}px ${FONT}`; ctx.fillText(r.f.no, colX[1], y);
+    ctx.fillStyle = '#fcd34d'; ctx.font = `600 ${fs}px ${FONT}`; ctx.fillText(`${r.f.dep} → ${r.f.arr}`, colX[2], y);
+    ctx.fillStyle = '#c9d6ee'; ctx.font = `500 ${fs}px ${FONT}`; ctx.fillText(r.f.freq, colX[3], y);
+    y += rowH;
+    ctx.strokeStyle = 'rgba(255,255,255,0.07)'; ctx.beginPath(); ctx.moveTo(x0 + pad, y - 6 * k); ctx.lineTo(x0 + cardW - pad, y - 6 * k); ctx.stroke();
+  });
+  ctx.restore();
+}
 function drawSubtitle(ctx, w, h, u, sec, cfg, meta) {
   const sub = cfg.subs.find((s) => s.text && sec >= s.start && sec <= s.end);
   if (!sub) return;
@@ -235,6 +307,7 @@ export function drawOverlays(ctx, w, h, sec, total, cfg, meta) {
   }
 
   drawSubtitle(ctx, w, h, u, sec, cfg, meta);
+  drawScheduleCard(ctx, w, h, u, sec, cfg);
 
   if (intro.tpl !== 'none' && sec < intro.dur) {
     const p = sec / intro.dur;
